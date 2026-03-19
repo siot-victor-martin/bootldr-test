@@ -1,0 +1,378 @@
+name: CI/CD
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  build:
+    name: Build
+    runs-on: standard-pro-x64-runners
+    env:
+      ECR_REGISTRY: 301987362515.dkr.ecr.eu-central-1.amazonaws.com
+    outputs:
+      incremented_version: ${{ steps.prepare_version.outputs.incremented_version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Shallow clones should be disabled for a better relevancy of analysis
+
+      - name: Prepare current version
+        id: prepare_version
+        run: |
+          latest_tag=$(git describe --tags --abbrev=0 2>/dev/null)
+          echo "Latest tag: $latest_tag"
+          stripped_version="${latest_tag#v}"
+          IFS='.' read -r major minor patch <<< "$stripped_version"
+          patch=$((patch + 1))
+          echo "incremented_version=$major.$minor.$patch" >> $GITHUB_OUTPUT
+
+      - name: Login to ECR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ECR_REGISTRY }}
+
+      - name: Clean up any stale build container
+        run: docker rm -f build-ct || true
+
+      - name: Pull build image
+        run: docker pull ${{ env.ECR_REGISTRY }}/base/arm-cross-compile:14.2-debian-x86_64
+
+      - name: Setup build tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y wget zip
+          wget https://${{ vars.SONAR_DN }}/static/cpp/build-wrapper-linux-x86.zip
+          unzip build-wrapper-linux-x86.zip
+
+      - name: Start build container
+        run: |
+          docker run -dit --name build-ct \
+            -e SONAR_TOKEN=${{ secrets.SONAR_PROJECT_TOKEN }} \
+            -e SONAR_HOST_URL=https://${{ vars.SONAR_DN }} \
+            -v ${{ github.workspace }}:/repo \
+            -w /repo \
+            ${{ env.ECR_REGISTRY }}/base/arm-cross-compile:14.2-debian-x86_64
+
+      - name: Setup SSH inside container # For private CMake build dependencies
+        run: |
+          docker exec build-ct bash -c \
+            "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo -e \"Host github.com\n    IdentityFile ~/.ssh/private_key.pem\" > ~/.ssh/config"
+          docker exec build-ct bash -c \
+            "ssh-keyscan -H github.com >> ~/.ssh/known_hosts"
+          docker exec build-ct bash -c \
+            "echo \"${{ secrets.SERVICE_ACCOUNT_PRIVATE_KEY }}\" > ~/.ssh/private_key.pem && chmod 600 ~/.ssh/private_key.pem"
+
+      - name: Build inside container
+        run: |
+          docker exec build-ct bash -c "cmake -B build -DLIBHAL_RTOS_BOARD=devkit -DCMAKE_BUILD_TYPE=Release"
+          docker exec build-ct bash -c \
+            "/repo/build-wrapper-linux-x86/build-wrapper-linux-x86-64 --out-dir build/buildwrapper cmake --build build"
+
+      - name: Fix build output permissions # Built as root inside container. Chown to runner
+        run: docker exec build-ct bash -c "chown -R $(id -u):$(id -g) build/"
+
+      - name: SonarQube Scan # Only upload the report on main workflows
+        run: |
+          sources=$(paste -sd, .analysis-sources)
+          echo "Scanning $sources"
+          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+            docker exec build-ct sonar-scanner \
+              -Dsonar.sources=$sources \
+              -Dsonar.projectVersion=${{ steps.prepare_version.outputs.incremented_version }}
+          else
+            echo "SonarQube PR analysis on #${{ github.event.pull_request.number }} ${GITHUB_HEAD_REF}"
+            docker exec build-ct sonar-scanner \
+              -Dsonar.sources=$sources \
+              -Dsonar.pullrequest.key=${{ github.event.pull_request.number }} \
+              -Dsonar.pullrequest.branch=${GITHUB_HEAD_REF}
+          fi
+
+      - name: Build docs
+        run: |
+          docker exec build-ct bash -c "make -C build docs"
+          zip -r build/docs.zip build/html
+
+      - name: Clean up active build container
+        if: always()
+        run: docker rm -f build-ct || true
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-artifact
+          path: |
+            build/*.bin
+            build/docs.zip
+
+  lint:
+    name: Lint
+    runs-on: standard-pro-x64-runners
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: webfactory/ssh-agent@v0.9.1 # To clone payload-ci-tools
+        with:
+          ssh-private-key: ${{ secrets.SERVICE_ACCOUNT_PRIVATE_KEY }}
+
+      - name: Add GitHub to known_hosts
+        run: ssh-keyscan github.com >> ~/.ssh/known_hosts
+
+      - name: Download Payload CI Tools
+        run: git clone --depth 1 git@github.com:Sateliot/payload-ci-tools.git
+
+      - name: Clean up any stale container
+        run: docker rm -f clang-tools || true
+
+      - name: Start clang-tools container
+        run: |
+          echo "Running container as $(id -u):$(id -g)"
+          docker run -dit -u $(id -u):$(id -g) --name clang-tools \
+            -v ${{ github.workspace }}:/repo \
+            -w /repo \
+            xianpengshen/clang-tools:20 \
+            bash
+
+      - name: Lint
+        run: docker exec clang-tools ./payload-ci-tools/lint.sh
+
+      - name: Clean up active container
+        if: always()
+        run: docker rm -f clang-tools || true
+
+  unit-tests:
+    name: Unit Tests
+    runs-on: standard-pro-x64-runners
+    needs: build
+    concurrency:
+      group: samv71-tests-runner
+      cancel-in-progress: false
+    env:
+      ECR_REGISTRY: 301987362515.dkr.ecr.eu-central-1.amazonaws.com
+      REMOTE_TMP_DIR: /tmp/${{ github.sha }}-unit
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: webfactory/ssh-agent@v0.9.1
+        with:
+          ssh-private-key: ${{ secrets.SERVICE_ACCOUNT_PRIVATE_KEY }}
+
+      - name: Login to ECR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ECR_REGISTRY }}
+
+      - name: Clean up any stale build container
+        run: docker rm -f build-ct || true
+
+      - name: Pull build image
+        run: docker pull ${{ env.ECR_REGISTRY }}/base/arm-cross-compile:14.2-debian-x86_64
+
+      - name: Start build container
+        run: |
+          docker run -dit --name build-ct \
+            -v ${{ github.workspace }}:/repo \
+            -w /repo/tests/unit \
+            ${{ env.ECR_REGISTRY }}/base/arm-cross-compile:14.2-debian-x86_64
+
+      - name: Install required dependencies inside container
+        run: docker exec build-ct bash -c "apt install --no-install-recommends python3 python3-serial -y"
+
+      - name: Setup SSH inside container # For private CMake build dependencies
+        run: |
+          docker exec build-ct bash -c \
+            "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo -e \"Host github.com\n    IdentityFile ~/.ssh/private_key.pem\" > ~/.ssh/config"
+          docker exec build-ct bash -c \
+            "ssh-keyscan -H github.com >> ~/.ssh/known_hosts"
+          docker exec build-ct bash -c \
+            "echo \"${{ secrets.SERVICE_ACCOUNT_PRIVATE_KEY }}\" > ~/.ssh/private_key.pem && chmod 600 ~/.ssh/private_key.pem"
+
+      - name: Build unit tests inside container
+        run: |
+          docker exec build-ct bash -c "cmake -B build"
+          docker exec build-ct bash -c "MODE=--build-only cmake --build build --target run_tests"
+
+      - name: Fix build output permissions # Built as root inside container. Chown to runner
+        run: docker exec build-ct bash -c "chown -R $(id -u):$(id -g) build/"
+
+      - name: Remote test runner setup
+        run: |
+          ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 ${{ vars.TESTS_RUNNER_USER }}@${{ vars.TESTS_RUNNER_HOST }} \
+            mkdir -p $REMOTE_TMP_DIR/build
+
+      - name: Copy test binaries
+        run: |
+          scp -o StrictHostKeyChecking=no -o ConnectTimeout=5 tests/unit/build/*.bin \
+            ${{ vars.TESTS_RUNNER_USER }}@${{ vars.TESTS_RUNNER_HOST }}:$REMOTE_TMP_DIR/build
+
+      - name: Run tests
+        run: |
+          ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 ${{ vars.TESTS_RUNNER_USER }}@${{ vars.TESTS_RUNNER_HOST }} \
+            "cd $REMOTE_TMP_DIR && MODE=--prebuilt python3 /opt/payload-ci-tools/edbg_tests_runner.py"
+
+      - name: Download tests report
+        if: (!cancelled())
+        run: |
+          scp -o StrictHostKeyChecking=no -o ConnectTimeout=5 \
+            ${{ vars.TESTS_RUNNER_USER }}@${{ vars.TESTS_RUNNER_HOST }}:$REMOTE_TMP_DIR/test_report.xml .
+
+      - name: Test Report
+        uses: dorny/test-reporter@v2
+        if: (!cancelled())
+        with:
+          name: Tests
+          path: test_report.xml
+          reporter: jest-junit
+
+      - name: Clean up active build container
+        if: always()
+        run: docker rm -f build-ct || true
+
+  integration-tests:
+    name: Integration Tests
+    runs-on: standard-pro-x64-runners
+    needs: build
+    concurrency:
+      group: samv71-tests-runner
+      cancel-in-progress: false
+    env:
+      ECR_REGISTRY: 301987362515.dkr.ecr.eu-central-1.amazonaws.com
+      REMOTE_TMP_DIR: /tmp/${{ github.sha }}-integration
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: webfactory/ssh-agent@v0.9.1
+        with:
+          ssh-private-key: ${{ secrets.SERVICE_ACCOUNT_PRIVATE_KEY }}
+
+      - name: Login to ECR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.ECR_REGISTRY }}
+
+      - name: Clean up any stale build container
+        run: docker rm -f build-ct || true
+
+      - name: Pull build image
+        run: docker pull ${{ env.ECR_REGISTRY }}/base/arm-cross-compile:14.2-debian-x86_64
+      
+      - name: Start build container
+        run: |
+          docker run -dit --name build-ct \
+            -v ${{ github.workspace }}:/repo \
+            -w /repo/tests/integration \
+            ${{ env.ECR_REGISTRY }}/base/arm-cross-compile:14.2-debian-x86_64
+
+      - name: Install required dependencies inside container
+        run: docker exec build-ct bash -c "apt install --no-install-recommends python3 python3-serial -y"
+
+      - name: Setup SSH inside container # For private CMake build dependencies
+        run: |
+          docker exec build-ct bash -c \
+            "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo -e \"Host github.com\n    IdentityFile ~/.ssh/private_key.pem\" > ~/.ssh/config"
+          docker exec build-ct bash -c \
+            "ssh-keyscan -H github.com >> ~/.ssh/known_hosts"
+          docker exec build-ct bash -c \
+            "echo \"${{ secrets.SERVICE_ACCOUNT_PRIVATE_KEY }}\" > ~/.ssh/private_key.pem && chmod 600 ~/.ssh/private_key.pem"
+
+      - name: Build integration tests inside container
+        run: |
+          docker exec build-ct bash -c "cmake -B build"
+          docker exec build-ct bash -c "MODE=--build-only cmake --build build --target run_tests"
+
+      - name: Fix build output permissions # Built as root inside container. Chown to runner
+        run: docker exec build-ct bash -c "chown -R $(id -u):$(id -g) build/"
+
+      - name: Remote test runner setup
+        run: |
+          ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 ${{ vars.TESTS_RUNNER_USER }}@${{ vars.TESTS_RUNNER_HOST }} \
+            mkdir -p $REMOTE_TMP_DIR/build
+
+      - name: Copy test binaries
+        run: |
+          scp -o StrictHostKeyChecking=no -o ConnectTimeout=5 tests/integration/build/*.bin \
+            ${{ vars.TESTS_RUNNER_USER }}@${{ vars.TESTS_RUNNER_HOST }}:$REMOTE_TMP_DIR/build
+
+      - name: Run tests
+        run: |
+          ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 ${{ vars.TESTS_RUNNER_USER }}@${{ vars.TESTS_RUNNER_HOST }} \
+            "cd $REMOTE_TMP_DIR && MODE=--prebuilt python3 /opt/payload-ci-tools/edbg_tests_runner.py"
+
+      - name: Download tests report
+        if: (!cancelled())
+        run: |
+          scp -o StrictHostKeyChecking=no -o ConnectTimeout=5 \
+            ${{ vars.TESTS_RUNNER_USER }}@${{ vars.TESTS_RUNNER_HOST }}:$REMOTE_TMP_DIR/test_report.xml .
+
+      - name: Test Report
+        uses: dorny/test-reporter@v2
+        if: (!cancelled())
+        with:
+          name: Tests
+          path: test_report.xml
+          reporter: jest-junit
+
+      - name: Clean up active build container
+        if: always()
+        run: docker rm -f build-ct || true
+
+  release:
+    name: Release
+    runs-on: standard-pro-x64-runners
+    needs: [build, lint, unit-tests, integration-tests]
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ssh-key: ${{ secrets.SERVICE_ACCOUNT_PRIVATE_KEY }} # To push commit
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: build-artifact
+          path: build/
+
+      - name: Configure Git
+        run: |
+          git checkout main
+          git config user.name "spsw-service-account"
+          git config user.email "236546922+spsw-service-account@users.noreply.github.com"
+
+      - name: Create commit with updated version.h
+        run: |
+          VERSION="${{ needs.build.outputs.incremented_version }}"
+          HASH="${GITHUB_SHA::7}"
+          {
+            echo '#ifndef VERSION_H'
+            echo '#define VERSION_H'
+            echo
+            echo "#define LIBRARY_VERSION \"$VERSION\""
+            echo "// This is actually the previous commit's hash"
+            echo "#define GIT_COMMIT_HASH \"$HASH\""
+            echo
+            echo '#endif // VERSION_H'
+          } > include/version.h
+          git add include/version.h
+          git commit -m "[skip ci] Bump to version $VERSION for release"
+
+      - name: Tag commit and push
+        run: |
+          git tag v${{ needs.build.outputs.incremented_version }}
+          git push origin main --tags
+
+      - name: Capture PR squash message into a file
+        run: |
+          git log -1 --pretty=%B HEAD~1 > RELEASE_NOTES.md
+          sed -n '1,200p' RELEASE_NOTES.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/**/*
+          tag_name: v${{ needs.build.outputs.incremented_version }}
+          body_path: RELEASE_NOTES.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

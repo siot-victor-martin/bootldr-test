@@ -1,0 +1,8 @@
+# Any declarations here are loaded instead of the ones in dependencies.cmake
+
+include(FetchContent)
+
+# FetchContent_Declare(
+#     unity
+#     SOURCE_DIR ~/unity
+# )

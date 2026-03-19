@@ -1,0 +1,58 @@
+/* Sateliot Doxygen theme override
+   Tweak variables to match brand colors. */
+:root{
+  --sateliot-primary: #0a2e6e;   /* deep blue */
+  --sateliot-accent:  #FF6B00;   /* green accent */
+  --sateliot-bg:      #FFFFFF;   /* soft background */
+  --sateliot-text:    #1D1D1B;   /* main text */
+  --sateliot-muted:   #9D9D9C;   /* subdued text */
+  --sateliot-border:  #d0d7e2;   /* borders */
+  --sateliot-code-bg: #d0d7e2;   /* code block bg (dark) #0e1b2a*/
+  --sateliot-code-fg: #FF6B00;   /* code block text */
+}
+
+/* Global */
+body, html { background: var(--sateliot-bg) !important; color: var(--sateliot-text); }
+#top { border-bottom: 1px solid var(--sateliot-border); }
+a { color: var(--sateliot-primary); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Title area */
+#titlearea, .headertitle { background: white; }
+#projectname { color: var(--sateliot-primary); font-weight: 700; letter-spacing: 0.2px; }
+#projectbrief { color: var(--sateliot-muted); }
+
+/* Search */
+#MSearchBox { border: 1px solid var(--sateliot-border); border-radius: 8px; background: #fff; }
+.sm-dox { background: #fff; }
+
+/* Navigation rows */
+#navrow1, #navrow2, #navrow3, #navrow4 { background: white; border-color: var(--sateliot-border); }
+.navpath { background: white; border-top: 1px solid var(--sateliot-border); }
+
+/* Sidebar treeview */
+#side-nav { background: white; border-right: 1px solid var(--sateliot-border); }
+#nav-tree .selected { background: color-mix(in oklab, var(--sateliot-primary) 14%, white); }
+#nav-tree a, #nav-tree span { color: var(--sateliot-text); }
+#nav-sync { filter: hue-rotate(200deg) saturate(1.5); }
+
+/* Content cards */
+.contents, .textblock, .directory { background: white; border: 1px solid var(--sateliot-border); border-radius: 12px; padding: 12px; }
+div.header { background: white; border-bottom: 1px solid var(--sateliot-border); }
+
+/* Tables */
+table.markdownTable, .memberdecls, .directory { border-color: var(--sateliot-border) !important; }
+th.markdownTableHead { background: color-mix(in oklab, var(--sateliot-primary) 8%, white); color: var(--sateliot-text); }
+td.markdownTableBody { background: white; }
+
+/* Code blocks */
+pre.fragment, div.fragment { background: var(--sateliot-code-bg); color: var(--sateliot-code-fg); border-radius: 10px; border: none; }
+span.keyword { font-weight: 600; }
+pre.fragment a { color: inherit !important; text-decoration: underline; text-decoration-color: rgba(255,107,0,.35); }
+
+/* Tags & badges */
+span.mlabel { background: color-mix(in oklab, var(--sateliot-accent) 85%, white); color: #073b2b; border: none; }
+
+/* Footer */
+#footer { color: var(--sateliot-muted); }
+#footer a { color: var(--sateliot-primary); }

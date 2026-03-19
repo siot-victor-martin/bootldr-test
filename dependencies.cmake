@@ -6,5 +6,5 @@ include(FetchContent)
 FetchContent_Declare(
     libhal-rtos
     GIT_REPOSITORY git@github.com:Sateliot/libhal-rtos.git
-    GIT_TAG        v0.1.57
+    GIT_TAG        v0.1.68
 )

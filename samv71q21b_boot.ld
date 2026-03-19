@@ -1,63 +1,29 @@
 /*
- * GCC linker script (flash) for ATSAMV71Q21B
+ * GCC linker script — bootloader region (ATSAMV71Q21B)
  *
- * Copyright (c) 2025 Microchip Technology Inc. and its subsidiaries
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *   https://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- *
+ * ROM: 0x00400000, 64 KiB (must not overlap application at 0x00410000).
+ * Derives from Microchip Apache-2.0 template used in this repo.
  */
-
-/*------------------------------------------------------------------------------
- *      Linker script for running in internal FLASH on the ATSAMV71Q21B
- *----------------------------------------------------------------------------*/
 
 OUTPUT_FORMAT("elf32-littlearm", "elf32-littlearm", "elf32-littlearm")
 OUTPUT_ARCH(arm)
 SEARCH_DIR(.)
 
-/*************************************************************************
- * Memory-Region Definitions
- * You may define these as options to the linker when calling 
- * the linker via the arm-gcc shell.
- * ie. '-Wl,--defsym=<memory_type>_ORIGIN=<address>'
- * and/or '-Wl,--defsym=<memory_type>_LENGTH=<size>'
- *************************************************************************/
-
 ROM_ORIGIN = DEFINED(ROM_ORIGIN) ? ROM_ORIGIN : 0x00400000;
-ROM_LENGTH = DEFINED(ROM_LENGTH) ? ROM_LENGTH : 0x200000; /* rom, 2097152K */
+ROM_LENGTH = DEFINED(ROM_LENGTH) ? ROM_LENGTH : 0x00010000;
 RAM_ORIGIN = DEFINED(RAM_ORIGIN) ? RAM_ORIGIN : 0x20400000;
-RAM_LENGTH = DEFINED(RAM_LENGTH) ? RAM_LENGTH : 0x60000; /* ram, 393216K */
+RAM_LENGTH = DEFINED(RAM_LENGTH) ? RAM_LENGTH : 0x60000;
 
-
-/*************************************************************************
- * Memory-Region Definitions
- * The MEMORY command describes the location and size of blocks of memory
- * on the target device. The command below uses the macros defined above.
- *************************************************************************/
 MEMORY
 {
     rom (rx)     : ORIGIN = ROM_ORIGIN, LENGTH = ROM_LENGTH
     ram (rwx)    : ORIGIN = RAM_ORIGIN, LENGTH = RAM_LENGTH
-    ram_nc (rwx) : ORIGIN = 0x2045F000, LENGTH = 0x800 /* non cached ram, 2048 bytes */
+    ram_nc (rwx) : ORIGIN = 0x2045F000, LENGTH = 0x800
 }
 
-/* The stack size used by the application. NOTE: you need to adjust according to your application. */
-STACK_SIZE = DEFINED(STACK_SIZE) ? STACK_SIZE : DEFINED(__stack_size__) ? __stack_size__ : 0x0400;
-
-/* The heapsize used by the application. NOTE: you need to adjust according to your application. */
+STACK_SIZE = DEFINED(STACK_SIZE) ? STACK_SIZE : DEFINED(__stack_size__) ? __stack_size__ : 0x1000;
 HEAP_SIZE = DEFINED(HEAP_SIZE) ? HEAP_SIZE : DEFINED(__heap_size__) ? __heap_size__ : 0x0200;
 
-/* Section Definitions */
 SECTIONS
 {
     .text :
@@ -70,8 +36,6 @@ SECTIONS
         *(.rodata .rodata* .gnu.linkonce.r.*)
         *(.ARM.extab* .gnu.linkonce.armextab.*)
 
-        /* Support C constructors, and C destructors in both user code
-           and the C library. This also provides support for C++ code. */
         . = ALIGN(4);
         KEEP(*(.init))
         . = ALIGN(4);
@@ -106,10 +70,9 @@ SECTIONS
         KEEP (*crtend.o(.dtors))
 
         . = ALIGN(4);
-        _efixed = .;            /* End of text section */
+        _efixed = .;
     } > rom
 
-    /* .ARM.exidx is sorted, so has to go in its own output section.  */
     PROVIDE_HIDDEN (__exidx_start = .);
     .ARM.exidx :
     {
@@ -139,7 +102,6 @@ SECTIONS
         _erelocate = .;
     } > ram
 
-    /* .bss section which is used for uninitialized data */
     .bss (NOLOAD) :
     {
         . = ALIGN(4);
@@ -154,7 +116,6 @@ SECTIONS
         __bss_end__ = .;
     } > ram
 
-    /* heap section */
     .heap (NOLOAD):
     {
         . = ALIGN(8);
@@ -164,7 +125,6 @@ SECTIONS
         _eheap = .;
     } > ram
 
-    /* stack section */
     .stack (NOLOAD):
     {
         . = ALIGN(8);

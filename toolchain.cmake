@@ -13,7 +13,7 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
 
 set(CMAKE_C_FLAGS "-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard -g3 -O0 -Wall -ffunction-sections -fdata-sections")
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -MMD -MP")
-set(CMAKE_EXE_LINKER_FLAGS "-T${CMAKE_CURRENT_SOURCE_DIR}/samv71q21b_flash.ld -static -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard -Wl,--start-group -lc -lm -Wl,--end-group")
+set(CMAKE_EXE_LINKER_FLAGS "-T${CMAKE_CURRENT_SOURCE_DIR}/samv71q21b_boot.ld -static -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard -Wl,--gc-sections -Wl,--start-group -lc -lm -Wl,--end-group")
 
 # Specify the toolchain
 set(TOOLCHAIN_PREFIX   "arm-none-eabi-")

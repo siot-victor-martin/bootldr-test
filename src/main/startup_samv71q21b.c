@@ -19,8 +19,6 @@
 
 #include <stdint.h>
 
-#include "HAL_Console.h"
-
 /*
  *   STARTUP CODE
  *
@@ -205,67 +203,8 @@ __attribute__((optimize("O0"))) void my_HardFault_Handler(uint32_t *stack)
     *(volatile uint32_t *)(0x400e1200 + 0x10) = (1UL << 23); // LED0 ENABLE
     *(volatile uint32_t *)(0x400e0e00 + 0x30) = (1UL << 23); // LED0 OFF
 
-    printf_blocking("Error Handler\r\n");
-    printf_blocking("SCB->HFSR = 0x%08lx\r\n", (uint32_t)SCB->HFSR);
-    printf_blocking("SCB->CFSR = 0x%08lx\r\n", (uint32_t)SCB->CFSR);
-
-    if ((SCB->HFSR & (1 << 30)) != 0)
-    {
-        printf_blocking("Forced Hard Fault\r\n");
-        printf_blocking("SCB->CFSR = 0x%08lx\r\n", SCB->CFSR);
-
-        if ((SCB->CFSR & 0x02000000) != 0)
-        {
-            printf_blocking("Divide by zero\r\n");
-        }
-        if ((SCB->CFSR & 0x01000000) != 0)
-        {
-            printf_blocking("Unaligned\r\n");
-        }
-        if ((SCB->CFSR & 0x00010000) != 0)
-        {
-            printf_blocking("Undefined\r\n");
-        }
-        if ((SCB->CFSR & 0x00020000) != 0)
-        {
-            printf_blocking("Invalid State\r\n");
-        }
-        if ((SCB->CFSR & 0x00040000) != 0)
-        {
-            printf_blocking("Invalid PC\r\n");
-        }
-        if ((SCB->CFSR & 0x00080000) != 0)
-        {
-            printf_blocking("No Coprocessor\r\n");
-        }
-        if ((SCB->CFSR & 0x00000200) != 0)
-        {
-            printf_blocking("Imprecise data bus error\r\n");
-        }
-        if ((SCB->CFSR & 0x00000400) != 0)
-        {
-            printf_blocking("Precise data bus error\r\n");
-        }
-    }
-
-    if ((SCB->CFSR & 0x00008000) != 0)
-    {
-        printf_blocking("SCB->BFAR = 0x%08lx\r\n", SCB->BFAR);
-    }
-
-    if ((SCB->HFSR & (1 << 1)) != 0)
-    {
-        printf_blocking("Vector table read error\r\n");
-    }
-    printf_blocking("sp = 0x%08lX\r\n", (uint32_t)stack);
-    printf_blocking("r0 = 0x%08lX\r\n", stack[0]);
-    printf_blocking("r1 = 0x%08lX\r\n", stack[1]);
-    printf_blocking("r2 = 0x%08lX\r\n", stack[2]);
-    printf_blocking("r3 = 0x%08lX\r\n", stack[3]);
-    printf_blocking("r12 = 0x%08lX\r\n", stack[4]);
-    printf_blocking("lr = 0x%08lX\r\n", stack[5]);
-    printf_blocking("pc = 0x%08lX\r\n", stack[6]);
-    printf_blocking("psr = 0x%08lX\r\n", stack[7]);
+    (void)stack;
+    (void)SCB;
 
     while (1)
     {

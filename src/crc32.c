@@ -1,12 +1,16 @@
 /**
- * CRC-32 (Ethernet polynomial): reflected 0xEDB88320, init 0xFFFFFFFF, final XOR.
- * Matches HAL_SafeStruct and typical OTA tooling.
+ * @file crc32.c
+ * @ingroup samv71_ota_crc
+ * @brief CRC-32 implementation for OTA verification.
  */
 
 #include "crc32.h"
 
 #include <stdint.h>
 
+/**
+ * @brief Implements crc32_compute(); see crc32.h for the contract.
+ */
 uint32_t crc32_compute(const uint8_t *data, uint32_t length)
 {
     uint32_t crc = 0xFFFFFFFFU;

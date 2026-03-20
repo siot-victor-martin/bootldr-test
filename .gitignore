@@ -2,3 +2,15 @@
 .vscode/
 build/
 .local_dependencies.cmake
+
+.generated_files/
+dist/
+nbproject/
+Makefile*
+Package-*
+private/
+_build/
+!cmake/**/user.cmake
+cmake/**/.generated/*
+cmake/**/CMake*
+out/

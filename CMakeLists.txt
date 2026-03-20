@@ -88,7 +88,12 @@ if(DOXYGEN_FOUND)
     set(DOXYGEN_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
     doxygen_add_docs(docs
-        ${PROJECT_SOURCE_DIR}/README.md ${PROJECT_SOURCE_DIR}/include
+        ${PROJECT_SOURCE_DIR}/README.md
+        ${PROJECT_SOURCE_DIR}/include
+        ${PROJECT_SOURCE_DIR}/src/main/main.c
+        ${PROJECT_SOURCE_DIR}/src/ota_bootloader.c
+        ${PROJECT_SOURCE_DIR}/src/crc32.c
+        ${PROJECT_SOURCE_DIR}/src/freertos_mcc_stub.c
         COMMENT "Generate bootloader API docs"
     )
 else()

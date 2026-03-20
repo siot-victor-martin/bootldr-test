@@ -1,5 +1,7 @@
 /**
- * OTA install path using Microchip EFC PLIB from libhal-rtos (board third-party sources).
+ * @file ota_bootloader.c
+ * @ingroup samv71_ota_bootloader
+ * @brief OTA install using Microchip EFC PLIB from libhal-rtos (MCC third-party).
  */
 
 #include "ota_bootloader.h"
@@ -11,8 +13,14 @@
 #include "device.h"
 #include "plib_efc.h"
 
+/** Sector-sized buffer for metadata clear (read–modify–write). */
 static uint8_t g_sector_buffer[EFC_SECTORSIZE] __attribute__((aligned(4)));
 
+/**
+ * @internal
+ * @brief Wait until the EFC reports idle and check for lock/flash errors in FSR.
+ * @return `true` if the controller is ready without FLOCKE/FLERR; otherwise `false`.
+ */
 static bool efc_wait_idle(void)
 {
     while (EFC_IsBusy())
@@ -28,11 +36,24 @@ static bool efc_wait_idle(void)
     return true;
 }
 
+/**
+ * @internal
+ * @brief Align @a v up to a power-of-two @a align boundary.
+ * @param[in] v Value to round up.
+ * @param[in] align Alignment (must be a power of two).
+ * @return Rounded value.
+ */
 static uint32_t round_up_u32(uint32_t v, uint32_t align)
 {
     return (v + align - 1U) & ~(align - 1U);
 }
 
+/**
+ * @internal
+ * @brief Validate metadata fields and that programmed range fits the flash map.
+ * @param[in] meta Candidate metadata.
+ * @return `true` if `valid`, addresses, and sizes are consistent with the linker map.
+ */
 static bool meta_bounds_ok(const ota_metadata_t *meta)
 {
     if (meta->valid != OTA_MAGIC)
@@ -65,6 +86,9 @@ static bool meta_bounds_ok(const ota_metadata_t *meta)
     return true;
 }
 
+/**
+ * @brief Implements ota_update_available(); see ota_bootloader.h for the contract.
+ */
 bool ota_update_available(void)
 {
     ota_metadata_t m;
@@ -72,6 +96,9 @@ bool ota_update_available(void)
     return (m.valid == OTA_MAGIC) && meta_bounds_ok(&m);
 }
 
+/**
+ * @brief Implements ota_verify_image(); see ota_bootloader.h for the contract.
+ */
 bool ota_verify_image(const ota_metadata_t *meta)
 {
     if (!meta_bounds_ok(meta))
@@ -83,6 +110,14 @@ bool ota_verify_image(const ota_metadata_t *meta)
     return (c == meta->crc);
 }
 
+/**
+ * @internal
+ * @brief Program one 512-byte page at @a dst from @a src for @a nbytes (rest 0xFF).
+ * @param[in] dst Destination flash address (page-aligned).
+ * @param[in] src Source bytes (may be fewer than a page for the tail).
+ * @param[in] nbytes Bytes to copy from @a src (0 means all 0xFF).
+ * @return `true` on success.
+ */
 static bool program_page_from_source(uint32_t dst, const uint8_t *src, uint32_t nbytes)
 {
     uint32_t words[EFC_PAGESIZE / 4U];
@@ -99,6 +134,9 @@ static bool program_page_from_source(uint32_t dst, const uint8_t *src, uint32_t 
     return efc_wait_idle();
 }
 
+/**
+ * @brief Implements ota_copy_image(); see ota_bootloader.h for the contract.
+ */
 bool ota_copy_image(const ota_metadata_t *meta)
 {
     if (!meta_bounds_ok(meta) || !ota_verify_image(meta))
@@ -158,6 +196,9 @@ bool ota_copy_image(const ota_metadata_t *meta)
     return true;
 }
 
+/**
+ * @brief Implements ota_clear_metadata(); see ota_bootloader.h for the contract.
+ */
 void ota_clear_metadata(void)
 {
     const uint32_t sector_base = META_ADDR & ~((uint32_t)EFC_SECTORSIZE - 1U);
@@ -198,6 +239,9 @@ void ota_clear_metadata(void)
     __ISB();
 }
 
+/**
+ * @brief Implements jump_to_application(); see ota_bootloader.h for the contract.
+ */
 void jump_to_application(void)
 {
     __disable_irq();

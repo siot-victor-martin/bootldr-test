@@ -1,13 +1,22 @@
 /**
- * SAM V71 OTA bootloader entry: board init (libhal-rtos / MCC), optional install, chain-load app.
+ * @file main.c
+ * @ingroup samv71_ota_bootloader
+ * @brief Boot entry: MCC system init, optional OTA install, chain-load application.
  */
 
 #include "ota_bootloader.h"
 
 #include <string.h>
 
+/** @brief Board and peripheral initialization from libhal-rtos MCC (see `initialization.c`). */
 void SYS_Initialize(void *data);
 
+/**
+ * @brief Bootloader entry point.
+ * @return Zero if control ever returns (should not happen after jump_to_application()).
+ * @details Calls SYS_Initialize(), optionally runs OTA copy when metadata requests it,
+ *          then always calls jump_to_application().
+ */
 int main(void)
 {
     SYS_Initialize(NULL);
